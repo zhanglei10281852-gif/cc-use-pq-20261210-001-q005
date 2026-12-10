@@ -31,6 +31,11 @@ const terminationLabels = Object.freeze({
   cancelled: '已取消',
   signal: '进程中止',
 });
+const budgetLabels = Object.freeze({
+  within: '预算内',
+  over: '超出指令预算',
+  inconclusive: '预算证据不足',
+});
 
 function showLabel(labels, value) {
   return Object.hasOwn(labels, value) ? labels[value] : '未知';
@@ -40,16 +45,24 @@ function localizedPath(value) {
   return value.length === 0 ? '无可归属路径' : value.map((event) => showLabel(eventLabels, event)).join(' → ');
 }
 
-function describeSide(name, side) {
+function describeSide(name, side, budget) {
   const { analysis, capture } = side;
   const route = analysis.route === null ? '未证实' : showLabel(routes, analysis.route);
   const phase = analysis.phase === null ? '未证实' : showLabel(stageLabels, analysis.phase);
-  return [
+  const lines = [
     '- ' + name + ' · ' + showLabel(terminationLabels, capture.termination) +
       ' · ' + phase + ' · 工位 ' + route,
     '- 观察路径 · ' + localizedPath(analysis.path),
     '- 扫描区间指令记录 ' + analysis.cycleInstructionCount + ' 条 · 原始日志 ' + capture.traceBytes + ' 字节',
   ];
+  if (budget) {
+    const roundText = budget.rounds.map((round) =>
+      '第' + round.round + '轮 ' + round.instructions + ' 条（' +
+      (round.complete ? '已闭合' : '缺尾') + '）').join('、');
+    lines.push('- 指令预算 ' + budget.budget + ' 条/轮 · 结论：' +
+      showLabel(budgetLabels, budget.verdict) + ' · ' + roundText);
+  }
+  return lines;
 }
 
 function explain(reason) {
@@ -68,6 +81,12 @@ function explain(reason) {
   if (reason.code === 'unverified-observation') {
     const counts = Object.entries(reason.observed).map(([name, count]) => name + ' × ' + count);
     return '- ' + sideName + '的证据缺口 · ' + counts.join('、') + '。';
+  }
+  if (reason.code === 'instruction-budget') {
+    const rounds = reason.observed.map((round) =>
+      '第' + round.round + '轮 ' + round.instructions + ' 条（' +
+      (round.complete ? '已闭合' : '日志缺尾但已证实超额') + '）');
+    return '- ' + sideName + '超出每轮 ' + reason.expected + ' 条指令预算 · ' + rounds.join('、') + '。';
   }
   return '- ' + sideName + '有待核实的运行记录。';
 }
@@ -94,8 +113,8 @@ export async function operatorNote(archive, id) {
       '',
       '## ' + item.id + ' · ' + showLabel(dispositionLabels, item.decision),
       '',
-      ...describeSide('参考固件', item.reference),
-      ...describeSide('待验固件', item.candidate),
+      ...describeSide('参考固件', item.reference, item.budget?.reference ?? null),
+      ...describeSide('待验固件', item.candidate, item.budget?.candidate ?? null),
       ...item.reasons.map(explain),
     );
   }

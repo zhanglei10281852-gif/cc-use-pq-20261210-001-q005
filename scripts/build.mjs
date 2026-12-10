@@ -5,6 +5,12 @@ import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 export const artifacts = ['reference', 'rollout', 'interrupted'];
+export const throughputArtifacts = [
+  ['throughput-reference', 0],
+  ['throughput-rollout', 1],
+  ['throughput-busy', 2],
+  ['throughput-halt', 3],
+];
 
 function execute(program, args) {
   const run = spawnSync(program, args, { cwd: root, stdio: 'inherit', timeout: 20000 });
@@ -21,14 +27,29 @@ async function checkTree(path) {
 }
 
 await mkdir(join(root, 'build'), { recursive: true });
-for (const [variant, name] of artifacts.entries()) {
+for (const name of artifacts) {
+  const variant = artifacts.indexOf(name);
   execute('/usr/bin/gcc', [
     '-std=c11', '-Wall', '-Wextra', '-Werror', '-O2', '-static', '-fno-pie',
     '-no-pie', '-Wl,--build-id=sha1', '-DFIRMWARE=' + variant,
     'fixtures/controller.c', '-o', 'build/' + name + '.elf',
   ]);
 }
+for (const [name, variant] of throughputArtifacts) {
+  // Two stages keep the assembler's FILE symbol (and therefore the whole ELF,
+  // including the symbol table) deterministic across rebuilds.
+  const object = join(root, 'build', name + '.o');
+  execute('/usr/bin/gcc', [
+    '-x', 'assembler-with-cpp', '-c',
+    '-DFIRMWARE=' + variant,
+    'fixtures/throughput.s', '-o', object,
+  ]);
+  execute('/usr/bin/gcc', [
+    '-static', '-nostdlib', '-fno-pie', '-no-pie',
+    '-Wl,--build-id=sha1', object, '-o', 'build/' + name + '.elf',
+  ]);
+}
 await checkTree(join(root, 'src'));
 await checkTree(join(root, 'scripts'));
-console.log('Built and checked ' + artifacts.length + ' controller programs.');
-
+console.log('Built and checked ' +
+  (artifacts.length + throughputArtifacts.length) + ' controller programs.');

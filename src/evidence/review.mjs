@@ -37,13 +37,21 @@ export async function review(archive, id) {
     predicate(equal(candidate.capture, item.candidate.capture), 'candidate capture identity mismatch: ' + item.id);
     const comparison = compareCase(report.suite.cases[index], reference.analysis, candidate.analysis);
     predicate(comparison.id === item.id && comparison.decision === item.decision &&
-      comparison.pathChanged === item.pathChanged && equal(comparison.reasons, item.reasons),
+      comparison.pathChanged === item.pathChanged && equal(comparison.reasons, item.reasons) &&
+      equal(comparison.budget ?? null, item.budget ?? null),
       'comparison changed on replay: ' + item.id);
     results.push({
       id: item.id,
       disposition: comparison.decision,
       referenceInstructions: reference.analysis.cycleInstructionCount,
       candidateInstructions: candidate.analysis.cycleInstructionCount,
+      budget: item.budget
+        ? {
+            budget: item.budget.candidate?.budget ?? item.budget.reference?.budget,
+            reference: item.budget.reference?.verdict ?? null,
+            candidate: item.budget.candidate?.verdict ?? null,
+          }
+        : null,
     });
   }
   return { id, status: 'verified', controllers, traces, results };

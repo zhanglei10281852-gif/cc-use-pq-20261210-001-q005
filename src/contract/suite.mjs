@@ -71,16 +71,20 @@ function normalizeReading(raw, at) {
 }
 
 function normalizeExpectation(raw, at) {
-  const names = ['route', 'phase', 'requireSamePath'];
+  const names = ['route', 'phase', 'requireSamePath', 'budget'];
   fields(raw, names, ['route', 'phase'], at);
   if (Object.hasOwn(raw, 'requireSamePath') && typeof raw.requireSamePath !== 'boolean') {
     throw new InputError(at + '.requireSamePath', 'expected a boolean');
   }
-  return {
+  const expectation = {
     route: oneOf(raw.route, stations, at + '.route'),
     phase: oneOf(raw.phase, phases, at + '.phase'),
     requireSamePath: raw.requireSamePath ?? true,
   };
+  if (Object.hasOwn(raw, 'budget')) {
+    expectation.budget = integer(raw.budget, 1, 100_000_000, at + '.budget');
+  }
+  return expectation;
 }
 
 function normalizeCase(raw, position) {

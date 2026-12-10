@@ -90,6 +90,8 @@ export function analyzeCycle(controller, capture) {
   let instructionCount = 0;
   let cycleInstructionCount = 0;
   let cycleOpen = false;
+  let activeRound = null;
+  const rounds = [];
   let firstThread = null;
   let unknownLines = 0;
 
@@ -109,9 +111,29 @@ export function analyzeCycle(controller, capture) {
     firstThread ??= thread;
     if (firstThread !== thread) recorder.add('multiple-threads', ordinal, thread);
     const probe = indexed.get(pc);
-    if (probe?.event === 'begin') cycleOpen = true;
-    if (cycleOpen) cycleInstructionCount += 1;
-    if (probe?.event === 'end') cycleOpen = false;
+    if (probe?.event === 'begin') {
+      cycleOpen = true;
+      activeRound = {
+        beginLine: ordinal,
+        endLine: null,
+        instructions: 0,
+        complete: false,
+      };
+      rounds.push(activeRound);
+    }
+    if (cycleOpen) {
+      cycleInstructionCount += 1;
+      activeRound.instructions += 1;
+    }
+    if (probe?.event === 'end') {
+      if (activeRound) {
+        activeRound.endLine = ordinal;
+        activeRound.complete = true;
+      }
+      cycleOpen = false;
+      activeRound = null;
+    }
+
     if (probe && cues.length < cueLimit) {
       cues.push({ event: probe.event, symbol: probe.name, pc, line: ordinal });
     } else if (probe) {
@@ -136,6 +158,7 @@ export function analyzeCycle(controller, capture) {
     cues,
     instructionCount,
     cycleInstructionCount,
+    rounds,
     unknownLines,
     ...diagnostics,
   };

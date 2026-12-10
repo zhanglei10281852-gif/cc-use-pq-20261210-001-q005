@@ -172,7 +172,8 @@ test('stripped ELF is still executable, but cannot provide runtime ownership pro
   const target = join(await directory(t), 'stripped.elf');
   const strip = spawnSync('/usr/bin/strip', ['-o', target, firmware], { encoding: 'utf8' });
   assert.equal(strip.status, 0, strip.stderr);
-  const run = spawnSync('/usr/bin/qemu-x86_64', [target, '913', '0', '700', '1'], { encoding: 'utf8' });
+  const run = spawnSync(process.env.SORTLINE_QEMU ?? '/usr/bin/qemu-x86_64',
+    [target, '913', '0', '700', '1'], { encoding: 'utf8' });
   assert.equal(run.status, 0, run.stderr);
   assert.equal(run.stdout, 'optical\n');
   await assert.rejects(loadElf(target), /full symbol table/);

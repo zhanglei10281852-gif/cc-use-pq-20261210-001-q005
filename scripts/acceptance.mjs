@@ -31,6 +31,43 @@ function run(candidate, disposition, extra = []) {
   ], disposition);
 }
 
+function runThroughput(candidate, disposition, extra = []) {
+  return cli([
+    'assess', '--suite', 'fixtures/throughput.json',
+    '--reference', 'build/throughput-reference.elf',
+    '--candidate', 'build/' + candidate + '.elf', '--store', archive.root, ...extra,
+  ], disposition);
+}
+
+async function verifyThroughputGate(busyFullId, busyClipId, haltClipId) {
+  const full = await archive.read(busyFullId);
+  const clip = await archive.read(busyClipId);
+  const halt = await archive.read(haltClipId);
+  const reflectiveFull = full.cases.find(({ id }) => id === 'reflective');
+  const reflectiveClip = clip.cases.find(({ id }) => id === 'reflective');
+  const reflectiveHalt = halt.cases.find(({ id }) => id === 'reflective');
+  // Full trace: clean over-budget block with routing still verifiable.
+  assert.equal(reflectiveFull.budget.candidate.verdict, 'over');
+  assert.equal(reflectiveFull.candidate.analysis.state, 'verified');
+  // 64 KiB tail-less trace: routing unverifiable, budget still proven over.
+  assert.equal(reflectiveClip.candidate.capture.traceBytes, 64 * 1024);
+  assert.equal(reflectiveClip.candidate.analysis.state, 'insufficient');
+  assert.equal(reflectiveClip.budget.candidate.verdict, 'over');
+  assert.ok(reflectiveClip.candidate.analysis.rounds[0].instructions >
+    reflectiveClip.budget.candidate.budget);
+  // Short open round below budget stays its own inconclusive status.
+  assert.equal(reflectiveHalt.budget.candidate.verdict, 'inconclusive');
+  assert.ok(reflectiveHalt.candidate.analysis.rounds[0].instructions <
+    reflectiveHalt.budget.candidate.budget);
+  const replay = await (await import('../src/evidence/review.mjs')).review(archive, busyClipId);
+  assert.equal(replay.results.find(({ id }) => id === 'reflective').budget.candidate, 'over');
+  return {
+    busyFull: reflectiveFull.budget.candidate.rounds[0].instructions,
+    busyClipObserved: reflectiveClip.candidate.analysis.rounds[0].instructions,
+    haltClipObserved: reflectiveHalt.candidate.analysis.rounds[0].instructions,
+  };
+}
+
 async function verifyEndpoints(blockedId) {
   const server = evidenceServer(archive);
   server.listen(0, '127.0.0.1');
@@ -79,6 +116,30 @@ try {
   const endpoint = await verifyEndpoints(blocked.id);
   const delta = cli(['compare', '--before', blocked.id, '--after', clean.id, '--store', archive.root], 0);
   assert.equal(delta.counts.cleared, 1);
+
+  // High-throughput instruction-budget acceptance on short-cycle controllers.
+  const throughputClean = runThroughput('throughput-reference', 0);
+  const throughputBusy = runThroughput('throughput-busy', 3);
+  const throughputBusyClip = runThroughput('throughput-busy', 3, ['--trace-bytes', '65536']);
+  const throughputHalt = runThroughput('throughput-halt', 4);
+  const throughputHaltClip = runThroughput('throughput-halt', 4, ['--trace-bytes', '65536']);
+  const throughputRollout = runThroughput('throughput-rollout', 3);
+  assert.deepEqual(throughputClean.budget, {
+    budgeted: 5, within: 5, over: 0, inconclusive: 0,
+  });
+  assert.deepEqual(throughputBusy.budget, {
+    budgeted: 5, within: 4, over: 1, inconclusive: 0,
+  });
+  assert.deepEqual(throughputHalt.budget, {
+    budgeted: 5, within: 4, over: 0, inconclusive: 1,
+  });
+  assert.deepEqual(throughputRollout.budget, {
+    budgeted: 5, within: 5, over: 0, inconclusive: 0,
+  });
+  const budgetGate = await verifyThroughputGate(
+    throughputBusy.id, throughputBusyClip.id, throughputHaltClip.id,
+  );
+
   const observedMilliseconds = Math.round(performance.now() - started);
   const rssKiB = process.resourceUsage().maxRSS;
   assert.ok(observedMilliseconds < maxMilliseconds, 'acceptance scenarios exceeded time budget');
@@ -92,6 +153,7 @@ try {
     truncated: bounded.decision,
     recovered: delta.counts.cleared,
     comparisonId: blocked.id,
+    instructionBudgetGate: budgetGate,
     elapsedMilliseconds: observedMilliseconds,
     reviewProcessPeakRssKiB: rssKiB,
   }));

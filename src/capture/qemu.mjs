@@ -10,7 +10,7 @@ export const defaultLimits = Object.freeze({
   traceBytes: 3 * 1024 * 1024,
   stdoutBytes: 1024,
 });
-const qemu = '/usr/bin/qemu-x86_64';
+const qemu = process.env.SORTLINE_QEMU || '/usr/bin/qemu-x86_64';
 
 export function limits(raw = {}) {
   return {
@@ -74,9 +74,19 @@ function captureProcess(program, args, options, bounded, signal) {
   });
 }
 
+const emulatorEnvironment = Object.freeze({
+  PATH: '/usr/bin:/bin',
+  LANG: 'C',
+  LC_ALL: 'C',
+  TZ: 'UTC',
+  ...(process.env.SORTLINE_LD_LIBRARY_PATH
+    ? { LD_LIBRARY_PATH: process.env.SORTLINE_LD_LIBRARY_PATH }
+    : {}),
+});
+
 export async function inspectEmulator() {
   const result = await captureProcess(qemu, ['--version'], {
-    env: { PATH: '/usr/bin:/bin', LANG: 'C' },
+    env: emulatorEnvironment,
     stdio: ['ignore', 'pipe', 'pipe'],
   }, { milliseconds: 1000, stdoutBytes: 1024, traceBytes: 1024 });
   if (result.termination !== 'complete') {
@@ -110,7 +120,7 @@ export async function captureController(path, reading, options) {
   const args = ['-singlestep', '-d', 'exec,nochain', path, ...guestArguments(reading)];
   return captureProcess(qemu, args, {
     cwd: options.cwd,
-    env: { PATH: '/usr/bin:/bin', LANG: 'C', LC_ALL: 'C', TZ: 'UTC' },
+    env: emulatorEnvironment,
     stdio: ['ignore', 'pipe', 'pipe'],
   }, bounded, options.signal);
 }

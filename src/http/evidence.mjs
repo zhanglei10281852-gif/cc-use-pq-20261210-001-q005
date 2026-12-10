@@ -27,6 +27,14 @@ function parseLimit(query) {
 }
 
 function caseProjection(item) {
+  const budgetSide = (side) => item.budget?.[side]
+    ? {
+        verdict: item.budget[side].verdict,
+        budget: item.budget[side].budget,
+        rounds: item.budget[side].rounds,
+        reason: item.budget[side].reason,
+      }
+    : null;
   return {
     id: item.id,
     decision: item.decision,
@@ -36,11 +44,13 @@ function caseProjection(item) {
       termination: item.reference.capture.termination,
       buildPath: item.reference.analysis.path,
       observedRoute: item.reference.analysis.route,
+      budget: budgetSide('reference'),
     },
     candidate: {
       termination: item.candidate.capture.termination,
       buildPath: item.candidate.analysis.path,
       observedRoute: item.candidate.analysis.route,
+      budget: budgetSide('candidate'),
     },
   };
 }

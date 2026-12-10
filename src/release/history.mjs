@@ -35,6 +35,7 @@ function executionFacts(item) {
     state: item.analysis.state,
     termination: item.capture.termination,
     cycleInstructions: item.analysis.cycleInstructionCount,
+    rounds: item.analysis.rounds,
   };
 }
 
